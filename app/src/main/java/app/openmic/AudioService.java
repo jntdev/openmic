@@ -26,6 +26,7 @@ public class AudioService extends Service implements AudioEngine.Listener {
 
     static final String ACTION_START = "app.openmic.START";
     static final String ACTION_STOP = "app.openmic.STOP";
+    static final String ACTION_RESTART = "app.openmic.RESTART";
     private static final String CHANNEL_ID = "openmic";
     private static final int NOTIF_ID = 1;
 
@@ -51,6 +52,17 @@ public class AudioService extends Service implements AudioEngine.Listener {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent != null ? intent.getAction() : null;
+        if (ACTION_RESTART.equals(action)) {
+            // Changement de mode (normal / appel, micro) pendant l'écoute.
+            if (engine != null) {
+                engine.stop();
+                engine = new AudioEngine(this, this);
+                engine.start();
+            } else {
+                stopSelf();
+            }
+            return START_NOT_STICKY;
+        }
         if (!ACTION_START.equals(action)) {
             stopEverything();
             return START_NOT_STICKY;

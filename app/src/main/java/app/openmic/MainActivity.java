@@ -20,7 +20,6 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
-import android.widget.CompoundButton;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
@@ -49,8 +48,9 @@ public class MainActivity extends Activity {
     private TextView headsetText;
     private TextView statusText;
     private TextView gainText;
+    private Button eqButton;
+    private Switch headsetMicSwitch;
     private ProgressBar meter;
-    private Switch nrSwitch;
     private float shownLevel = 0f;
     private Boolean lastActive = null;
 
@@ -79,7 +79,7 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         Settings.load(this);
         am = (AudioManager) getSystemService(AUDIO_SERVICE);
-        setVolumeControlStream(AudioManager.STREAM_MUSIC); // boutons de volume = volume du casque
+        updateVolumeStream();
         setContentView(buildUi());
     }
 
@@ -88,6 +88,7 @@ public class MainActivity extends Activity {
         super.onResume();
         am.registerAudioDeviceCallback(deviceCallback, ui);
         refreshHeadset();
+        updateEqButton();
         ui.post(tick);
     }
 
@@ -96,6 +97,12 @@ public class MainActivity extends Activity {
         super.onPause();
         am.unregisterAudioDeviceCallback(deviceCallback);
         ui.removeCallbacks(tick);
+        Settings.save(this);
+    }
+
+    /** Boutons de volume : volume média en mode normal, volume d'appel en mode appel. */
+    private void updateVolumeStream() {
+        setVolumeControlStream(AudioEngine.callMode ? AudioManager.STREAM_VOICE_CALL : AudioManager.STREAM_MUSIC);
     }
 
     // ---------------------------------------------------------------- interface
@@ -117,8 +124,7 @@ public class MainActivity extends Activity {
         TextView title = label("OpenMic", 34, TEXT);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         col.addView(title);
-        TextView subtitle = label("Le micro du téléphone, dans ton casque", 15, MUTED);
-        col.addView(subtitle);
+        col.addView(label("Le micro du téléphone, dans ton casque", 15, MUTED));
 
         headsetText = label("", 17, TEXT);
         headsetText.setPadding(0, dp(20), 0, 0);
@@ -134,13 +140,8 @@ public class MainActivity extends Activity {
         toggleBg.setColor(ORANGE);
         toggle.setBackground(toggleBg);
         toggle.setStateListAnimator(null);
-        toggle.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                onToggle();
-            }
-        });
-        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(dp(210), dp(210));
+        toggle.setOnClickListener(v -> onToggle());
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(dp(200), dp(200));
         tp.topMargin = dp(24);
         tp.bottomMargin = dp(20);
         col.addView(toggle, tp);
@@ -185,31 +186,57 @@ public class MainActivity extends Activity {
         col.addView(gain, gp);
         updateGainText();
 
-        Switch voice = toggleRow("Mode voix\nCoupe les graves, renforce la parole", AudioEngine.voiceMode);
-        voice.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
-            @Override
-            public void onCheckedChanged(CompoundButton b, boolean checked) {
-                AudioEngine.voiceMode = checked;
-                Settings.save(MainActivity.this);
-            }
-        });
-        col.addView(voice, rowParams());
+        eqButton = new Button(this);
+        eqButton.setAllCaps(false);
+        eqButton.setTextColor(TEXT);
+        eqButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        eqButton.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        eqButton.setPadding(dp(16), 0, dp(16), 0);
+        GradientDrawable eqBg = new GradientDrawable();
+        eqBg.setColor(0xFF1E1E1E);
+        eqBg.setCornerRadius(dp(12));
+        eqButton.setBackground(eqBg);
+        eqButton.setStateListAnimator(null);
+        eqButton.setOnClickListener(v -> startActivity(new Intent(this, EqActivity.class)));
+        LinearLayout.LayoutParams ep = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56));
+        ep.topMargin = dp(18);
+        col.addView(eqButton, ep);
 
-        nrSwitch = toggleRow("Réduction du bruit\nAtténue le souffle entre les phrases", AudioEngine.noiseReduction);
-        nrSwitch.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
-            @Override
-            public void onCheckedChanged(CompoundButton b, boolean checked) {
-                AudioEngine.noiseReduction = checked;
-                Settings.save(MainActivity.this);
-            }
+        Switch nr = toggleRow("Réduction du bruit\nAtténue le souffle entre les phrases", AudioEngine.noiseReduction);
+        nr.setOnCheckedChangeListener((b, checked) -> {
+            AudioEngine.noiseReduction = checked;
+            Settings.save(this);
         });
-        col.addView(nrSwitch, rowParams());
+        col.addView(nr, rowParams());
+
+        Switch call = toggleRow("Mode appel Bluetooth\nMoins de retard, son type téléphone (16 kHz)",
+                AudioEngine.callMode);
+        col.addView(call, rowParams());
+
+        headsetMicSwitch = toggleRow("Micro du casque\nUniquement en mode appel", AudioEngine.headsetMic);
+        headsetMicSwitch.setEnabled(AudioEngine.callMode);
+        headsetMicSwitch.setAlpha(AudioEngine.callMode ? 1f : 0.4f);
+        col.addView(headsetMicSwitch, rowParams());
+
+        call.setOnCheckedChangeListener((b, checked) -> {
+            AudioEngine.callMode = checked;
+            headsetMicSwitch.setEnabled(checked);
+            headsetMicSwitch.setAlpha(checked ? 1f : 0.4f);
+            updateVolumeStream();
+            Settings.save(this);
+            restartIfActive();
+        });
+        headsetMicSwitch.setOnCheckedChangeListener((b, checked) -> {
+            AudioEngine.headsetMic = checked;
+            Settings.save(this);
+            if (AudioEngine.callMode) restartIfActive();
+        });
 
         TextView hint = label(
-                "• Volume : boutons du téléphone.\n"
-                + "• Pose le téléphone près de la personne qui parle (ou de la télé), "
-                + "pas contre ta tête : un casque à conduction osseuse laisse fuir un peu de son.\n"
-                + "• Le Bluetooth ajoute environ 0,2 s de retard : c'est normal.\n"
+                "• Volume : boutons du téléphone (volume d'appel en mode appel).\n"
+                + "• Pose le téléphone près de la personne qui parle, pas contre ta tête.\n"
+                + "• Mode normal : son plein, ~0,2 s de retard. Mode appel : son type téléphone, "
+                + "souvent moins de retard. Compare les deux avec ton casque.\n"
                 + "• L'écoute continue écran éteint ; arrêt depuis la notification.\n"
                 + "• Si le casque se déconnecte, OpenMic s'arrête tout seul.",
                 14, MUTED);
@@ -219,6 +246,31 @@ public class MainActivity extends Activity {
         col.addView(hint, fullWidth());
 
         return scroll;
+    }
+
+    private void restartIfActive() {
+        if (AudioService.active) {
+            startService(new Intent(this, AudioService.class).setAction(AudioService.ACTION_RESTART));
+        }
+    }
+
+    private void updateEqButton() {
+        if (eqButton == null) return;
+        int bands = 0;
+        for (Eq.Band b : Eq.bands) {
+            if (b.on && (b.type == Eq.TYPE_NOTCH || Math.abs(b.gain) >= 0.05)) bands++;
+        }
+        String detail;
+        if (!Eq.enabled) {
+            detail = "bypass";
+        } else {
+            StringBuilder sb = new StringBuilder();
+            if (Eq.hp.on) sb.append("PH ").append(Math.round(Eq.hp.freq)).append(" Hz · ");
+            if (Eq.lp.on) sb.append("PB ").append(Math.round(Eq.lp.freq)).append(" Hz · ");
+            sb.append(bands).append(bands > 1 ? " bandes actives" : " bande active");
+            detail = sb.toString();
+        }
+        eqButton.setText("Égaliseur  ›\n" + detail);
     }
 
     private Switch toggleRow(String text, boolean checked) {
@@ -319,6 +371,7 @@ public class MainActivity extends Activity {
                     Toast.LENGTH_LONG).show();
             return;
         }
+        Settings.save(this);
         AudioEngine.status = "";
         startForegroundService(new Intent(this, AudioService.class).setAction(AudioService.ACTION_START));
         AudioService.active = true;

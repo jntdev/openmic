@@ -12,15 +12,19 @@ final class Settings {
     static void load(Context ctx) {
         SharedPreferences p = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE);
         AudioEngine.gainDb = p.getFloat("gainDb", 12f);
-        AudioEngine.voiceMode = p.getBoolean("voiceMode", true);
         AudioEngine.noiseReduction = p.getBoolean("noiseReduction", false);
+        AudioEngine.callMode = p.getBoolean("callMode", false);
+        AudioEngine.headsetMic = p.getBoolean("headsetMic", false);
+        Eq.load(p);
     }
 
     static void save(Context ctx) {
-        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit()
+        SharedPreferences.Editor e = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit()
                 .putFloat("gainDb", AudioEngine.gainDb)
-                .putBoolean("voiceMode", AudioEngine.voiceMode)
                 .putBoolean("noiseReduction", AudioEngine.noiseReduction)
-                .apply();
+                .putBoolean("callMode", AudioEngine.callMode)
+                .putBoolean("headsetMic", AudioEngine.headsetMic);
+        Eq.save(e);
+        e.apply();
     }
 }
